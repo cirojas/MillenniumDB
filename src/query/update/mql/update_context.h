@@ -95,7 +95,7 @@ public:
 
             // Overwrite the old value
             quad_model.object_key_value->delete_record(*existing_record);
-            quad_model.key_value_object->delete_record(*existing_record);
+            quad_model.key_value_object->delete_record({old_key, old_val, old_obj});
             quad_model.object_key_value->insert({ obj, key, val });
             quad_model.key_value_object->insert({ key, val, obj });
 
@@ -233,7 +233,7 @@ public:
 
     ObjectId get_anon_id()
     {
-        return ObjectId(ObjectId::MASK_ANON_INLINED | current_edge++);
+        return ObjectId(ObjectId::MASK_ANON_INLINED | current_anon++);
     }
 
     void delete_object(uint64_t obj, bool detach)
