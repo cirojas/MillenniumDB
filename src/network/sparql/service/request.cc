@@ -3,7 +3,9 @@
 #include <regex>
 
 #include <boost/asio/connect.hpp>
+#include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ssl/host_name_verification.hpp>
 #include <boost/asio/ssl/stream.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
@@ -69,15 +71,31 @@ int SPARQL::send_service_request(
         boost::asio::io_context ctx; // The io_context is required for all I/O
 
         if (https) {
-            // The SSL context is required, and certificates are not validated
-            ssl::context ssl_ctx(ssl::context::tlsv12_client);
-            ssl_ctx.set_verify_mode(ssl::context::verify_none); // set no validation
+            ssl::context ssl_ctx(ssl::context::tls_client);
+            ssl_ctx.set_options(
+                ssl::context::default_workarounds
+                | ssl::context::no_sslv2
+                | ssl::context::no_sslv3
+                | ssl::context::no_tlsv1
+                | ssl::context::no_tlsv1_1
+            );
             ssl_ctx.set_default_verify_paths();
+            ssl_ctx.set_verify_mode(ssl::context::verify_peer);
 
             boost::asio::ip::tcp::socket socket{ctx};
             tcp::resolver resolver{ctx};
             boost::asio::connect(socket, resolver.resolve(host, port));
             auto stream = boost::make_unique<ssl::stream<boost::asio::ip::tcp::socket>>(std::move(socket), ssl_ctx);
+            stream->set_verify_callback(ssl::host_name_verification(host));
+
+            // Set SNI for DNS hostnames (RFC 6066 disallows literal IP addresses in SNI)
+            boost::system::error_code ip_ec;
+            boost::asio::ip::make_address(host, ip_ec);
+            if (ip_ec && !SSL_set_tlsext_host_name(stream->native_handle(), host.c_str())) {
+                beast::error_code sni_ec{static_cast<int>(::ERR_get_error()), boost::asio::error::get_ssl_category()};
+                throw beast::system_error(sni_ec);
+            }
+
             stream->handshake(ssl::stream_base::handshake_type::client);
 
             http::write(*stream, request); // Send the HTTP request to the remote host
